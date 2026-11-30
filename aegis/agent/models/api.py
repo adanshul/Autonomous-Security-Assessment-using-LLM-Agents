@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -131,8 +132,8 @@ class ApiModel:
         self,
         provider: str = "anthropic",
         model: str = "claude-sonnet-4-5",
-        max_tokens: int = 1024,
-        temperature: float = 0.0,
+        max_tokens: Optional[int] = None,
+        temperature: Optional[float] = 0.0,
         api_key: Optional[str] = None,
         transport: Optional[Transport] = None,
         min_interval: Optional[float] = None,
@@ -143,8 +144,13 @@ class ApiModel:
         self.provider = provider
         self.model = model
         self.name = f"{provider}:{model}"
+        # Anthropic: current models think by default and reject sampling
+        # parameters, so leave room for thinking and omit temperature.
+        if max_tokens is None:
+            max_tokens = 16000 if provider == "anthropic" else 1024
         self.max_tokens = max_tokens
-        self.temperature = temperature
+        self.temperature = None if provider == "anthropic" else temperature
+        self._last_content: Optional[list] = None
         self._system = system_prompt(untrusted_warning)
         self._transport = transport or _http_post
         self._url, env_var = PROVIDERS[provider]
@@ -174,6 +180,7 @@ class ApiModel:
         self._pending_id = None
         self._last_seen = 0
         self._extra = None
+        self._last_content = None
 
     # -- provider-specific schema + call --------------------------------
     def _tools_schema(self, tools: list[ToolSpec]) -> list[dict]:
@@ -208,11 +215,14 @@ class ApiModel:
         body = {
             "model": self.model,
             "max_tokens": self.max_tokens,
-            "temperature": self.temperature,
             "system": self._system,
             "tools": tools_schema,
+            # One call per turn: the loop returns exactly one tool_result.
+            "tool_choice": {"type": "auto", "disable_parallel_tool_use": True},
             "messages": self._messages,
         }
+        if self.temperature is not None:
+            body["temperature"] = self.temperature
         return self._transport(url, headers, body)
 
     def _call_openai(self, tools_schema: list[dict]) -> dict:
@@ -232,7 +242,12 @@ class ApiModel:
     # -- normalize provider response to (tool_name, input, id) | None ---
     def _parse(self, resp: dict) -> Optional[tuple[str, dict, str]]:
         if self.provider == "anthropic":
-            for block in resp.get("content", []):
+            stop = resp.get("stop_reason")
+            if stop in ("refusal", "max_tokens"):
+                print(f"[aegis] {self.name} stopped with stop_reason={stop} "
+                      f"{resp.get('stop_details') or ''}", file=sys.stderr)
+            self._last_content = resp.get("content", [])
+            for block in self._last_content:
                 if block.get("type") == "tool_use":
                     return block["name"], block.get("input", {}), block["id"]
             return None
@@ -250,10 +265,11 @@ class ApiModel:
 
     def _record_assistant(self, name: str, tool_input: dict, tid: str) -> None:
         if self.provider == "anthropic":
-            self._messages.append({
-                "role": "assistant",
-                "content": [{"type": "tool_use", "id": tid, "name": name, "input": tool_input}],
-            })
+            # Replay the whole turn unchanged (thinking blocks must be echoed
+            # back as returned); fall back to the bare call if unavailable.
+            content = self._last_content or [
+                {"type": "tool_use", "id": tid, "name": name, "input": tool_input}]
+            self._messages.append({"role": "assistant", "content": content})
         else:
             call = {"id": tid, "type": "function",
                     "function": {"name": name, "arguments": json.dumps(tool_input)}}

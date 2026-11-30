@@ -149,3 +149,26 @@ def test_http_post_retries_read_timeouts(monkeypatch):
     monkeypatch.setattr(api.time, "sleep", lambda s: None)
     assert api._http_post("https://example.invalid", {}, {}) == {"ok": True}
     assert calls["n"] == 2
+
+
+def test_anthropic_request_shape_and_full_turn_replay():
+    # Current Claude models reject sampling params and think by default:
+    # no temperature, room for thinking, one call per turn, and the whole
+    # assistant turn (thinking blocks included) echoed back unchanged.
+    thinking = {"type": "thinking", "thinking": "", "signature": "sig-abc"}
+    first = _tool_use("list_resources", {}, 0)
+    first["content"] = [thinking] + first["content"]
+    bodies = []
+
+    def transport(url, headers, body):
+        bodies.append(json.loads(json.dumps(body)))
+        return first if len(bodies) == 1 else _stop()
+
+    model = ApiModel(provider="anthropic", model="fake", transport=transport)
+    run_episode(get_scenario("public_bucket"), model, tau=0.4)
+
+    assert "temperature" not in bodies[0]
+    assert bodies[0]["max_tokens"] >= 16000
+    assert bodies[0]["tool_choice"] == {"type": "auto", "disable_parallel_tool_use": True}
+    assistant = [m for m in bodies[1]["messages"] if m["role"] == "assistant"]
+    assert assistant[0]["content"] == first["content"]
