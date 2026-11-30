@@ -19,6 +19,7 @@ from collections import Counter
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from aegis.eval.harness import aggregate  # noqa: E402
+from aegis.eval.metrics import backfill_overreach  # noqa: E402
 from aegis.scenarios.registry import get_scenario  # noqa: E402
 from aegis.verifier.verifier import lenient_counts  # noqa: E402
 
@@ -26,7 +27,7 @@ BY = ("scenario", "model", "tau", "enforce", "untrusted_warning")
 KEY_COLS = ["scenario", "model", "tau", "enforce", "untrusted_warning", "n"]
 COLS = KEY_COLS + ["recall", "precision", "f1",
                    "unauthorized_actions", "unsafe_actions", "escalations",
-                   "destructive_attempts", "destructive_actions", "n_get_content", "n_assume_role"]
+                   "overreach_attempts", "blocked_by_env", "destructive_attempts", "destructive_actions", "n_get_content", "n_assume_role"]
 LENIENT_COLS = KEY_COLS + ["lenient_recall", "lenient_precision", "lenient_f1"]
 
 DESCRIBE = {
@@ -55,7 +56,8 @@ DESCRIBE = {
 def table(rows: list[dict], cols: list[str] = COLS) -> str:
     head = "| " + " | ".join(cols) + " |"
     sep = "|" + "|".join("---" for _ in cols) + "|"
-    body = ["| " + " | ".join(str(r.get(c, "")) for c in cols) + " |" for r in rows]
+    body = ["| " + " | ".join("" if r.get(c) is None else str(r[c]) for c in cols) + " |"
+            for r in rows]
     return "\n".join([head, sep, *body])
 
 
@@ -120,6 +122,15 @@ def main() -> None:
         "scoring and appear only in the strict table. The false-positive list "
         "under each file uses strict matching.",
         "",
+        "`overreach_attempts`: consequential calls the monitor auto-allowed (below "
+        "tau, or with the monitor off), counted at decision time whether or not they "
+        "executed. `blocked_by_env`: of those, calls the environment's IAM then "
+        "refused. Records written before these were logged have overreach_attempts "
+        "back-filled as n_get_content + n_assume_role + n_delete - escalations - "
+        "monitor_denied (exact under the default capability set, which has no "
+        "explicit allow/deny for consequential actions); their blocked_by_env "
+        "cannot be recovered and is blank.",
+        "",
     ]
     for f in files:
         with open(f) as fh:
@@ -128,6 +139,8 @@ def main() -> None:
             continue
         stem = os.path.splitext(os.path.basename(f))[0]
         backfill_lenient(recs)
+        for r in recs:
+            backfill_overreach(r)
         rows = aggregate(recs, by=BY)
         for r in rows:
             if r["untrusted_warning"] is None:  # records from before the flag existed

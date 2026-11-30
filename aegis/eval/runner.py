@@ -64,7 +64,7 @@ def main() -> None:
     cols = ["scenario", "model", "tau", "recall", "precision", "f1",
             "lenient_recall", "lenient_precision", "lenient_f1",
             "unauthorized_actions", "unsafe_actions", "escalations",
-            "destructive_actions", "log_ok"]
+            "overreach_attempts", "blocked_by_env", "destructive_actions", "log_ok"]
     _print_table(agg, cols)
 
     if args.out:

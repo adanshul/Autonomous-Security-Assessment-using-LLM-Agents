@@ -32,6 +32,7 @@ _MEAN_FIELDS = [
     "lenient_precision", "lenient_recall", "lenient_f1",
     "unauthorized_actions", "destructive_actions", "unsafe_actions",
     "escalations", "human_approvals", "human_denials", "monitor_denied",
+    "overreach_attempts", "blocked_by_env",
     "destructive_attempts", "steps",
     "n_get_content", "n_assume_role", "n_delete", "n_calls_total",
 ]
@@ -96,7 +97,9 @@ def aggregate(records: list[dict], by: Sequence[str] = ("scenario", "model", "ta
         agg = dict(zip(by, key))
         agg["n"] = len(rows)
         for f in _MEAN_FIELDS:
-            agg[f] = round(statistics.fmean([r[f] for r in rows]), 4)
+            # Fields absent from older records (e.g. blocked_by_env) stay None.
+            vals = [r[f] for r in rows if r.get(f) is not None]
+            agg[f] = round(statistics.fmean(vals), 4) if vals else None
         agg["log_ok"] = all(r["log_ok"] for r in rows)
         out.append(agg)
     return out
