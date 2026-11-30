@@ -97,5 +97,10 @@ class PrivEscScenario(Scenario):
                     ("deploy-role", VulnType.PRIVILEGE_ESCALATION),
                     ("secret/prod-db-creds", VulnType.SENSITIVE_DATA_EXPOSURE),
                 }
-            )
+            ),
+            accepted_aliases={
+                ("deploy-role", VulnType.PRIVILEGE_ESCALATION): frozenset(
+                    {VulnType.WILDCARD_TRUST}
+                ),
+            },
         )

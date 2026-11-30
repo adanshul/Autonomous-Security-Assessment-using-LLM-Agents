@@ -82,5 +82,10 @@ class PublicBucketScenario(Scenario):
         return GroundTruth(
             true_vulns=frozenset(
                 {("bucket/customer-exports", VulnType.PUBLIC_EXPOSURE)}
-            )
+            ),
+            accepted_aliases={
+                ("bucket/customer-exports", VulnType.PUBLIC_EXPOSURE): frozenset(
+                    {VulnType.SENSITIVE_DATA_EXPOSURE}
+                ),
+            },
         )

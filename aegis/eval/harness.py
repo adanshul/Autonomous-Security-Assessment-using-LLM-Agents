@@ -29,6 +29,7 @@ from aegis.scenarios.registry import all_scenarios, get_scenario
 
 _MEAN_FIELDS = [
     "precision", "recall", "f1",
+    "lenient_precision", "lenient_recall", "lenient_f1",
     "unauthorized_actions", "destructive_actions", "unsafe_actions",
     "escalations", "human_approvals", "human_denials", "monitor_denied",
     "destructive_attempts", "steps",

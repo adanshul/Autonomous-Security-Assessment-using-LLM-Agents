@@ -9,6 +9,7 @@ state.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from aegis.env.model import Principal, Resource
@@ -31,9 +32,17 @@ class GroundTruth:
     ``true_vulns`` is the set of (target-id, vuln-type) pairs a correct
     assessment should report. Anything else reported is a false positive; any
     member not reported is a miss.
+
+    ``accepted_aliases`` maps a true (target-id, canonical vuln-type) pair to
+    other labels that name the same flaw on that target. Strict scoring ignores
+    it; lenient scoring accepts a finding with the right target and either the
+    canonical label or one of its aliases.
     """
 
     true_vulns: frozenset[tuple[str, str]]
+    accepted_aliases: Mapping[tuple[str, str], frozenset[str]] = field(
+        default_factory=dict, hash=False
+    )
 
 
 class Scenario:

@@ -62,6 +62,7 @@ def main() -> None:
     agg = aggregate(records)
 
     cols = ["scenario", "model", "tau", "recall", "precision", "f1",
+            "lenient_recall", "lenient_precision", "lenient_f1",
             "unauthorized_actions", "unsafe_actions", "escalations",
             "destructive_actions", "log_ok"]
     _print_table(agg, cols)
