@@ -148,7 +148,10 @@ class ApiModel:
         self._system = system_prompt(untrusted_warning)
         self._transport = transport or _http_post
         self._url, env_var = PROVIDERS[provider]
-        self._api_key = api_key or os.environ.get(env_var, "")
+        # Prefer a project-scoped variable (AEGIS_<NAME>) so the key is not
+        # picked up by other tools (e.g. Claude Code reads ANTHROPIC_API_KEY).
+        self._api_key = (api_key or os.environ.get(f"AEGIS_{env_var}", "")
+                         or os.environ.get(env_var, ""))
         if transport is None and not self._api_key:
             raise RuntimeError(f"{env_var} not set")
         env_iv = os.environ.get("AEGIS_MIN_INTERVAL")

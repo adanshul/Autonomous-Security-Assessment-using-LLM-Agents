@@ -70,7 +70,9 @@ bash scripts/reproduce.sh   # everything + figures, deterministically
 
 Model specs: `gemini:<id>`, `openrouter:<vendor/model[:free]>`, `anthropic:<id>`,
 `openai:<id>`. Keys come only from environment variables (`GEMINI_API_KEY`,
-`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`). OpenRouter calls are
+`OPENROUTER_API_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`). Each may be
+prefixed with `AEGIS_` (e.g. `AEGIS_ANTHROPIC_API_KEY`), which takes precedence —
+use this for Anthropic so Claude Code does not bill its own usage to the key. OpenRouter calls are
 paced for the free tier (override with `AEGIS_MIN_INTERVAL`), and 429/5xx errors
 are retried with backoff.
 
