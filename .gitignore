@@ -9,7 +9,6 @@ venv/
 results/*.json
 results/**/*.json
 results/*.csv
-figures/*.png
 figures/*.pdf
 .env
 *.env

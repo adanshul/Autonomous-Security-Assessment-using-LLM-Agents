@@ -79,3 +79,53 @@ def test_backfill_leaves_live_records_alone():
     before = dict(rec)
     backfill_overreach(rec)
     assert rec == before
+
+
+_LIVE_ONLY = ("overreach_attempts", "blocked_by_env", "n_modify_policy")
+
+
+def _as_old(rec):
+    """A record as written before these metrics existed."""
+    return {k: v for k, v in rec.items() if k not in _LIVE_ONLY}
+
+
+def test_blocked_by_env_backfill_matches_fresh_mock_run():
+    from aegis.eval.harness import run_grid
+
+    recs = []
+    for enforce in (True, False):
+        recs += run_grid(taus=[0.0, 0.3, 0.4, 0.6, 0.75, 0.9, 1.1], seeds=range(3),
+                         enforce=enforce)
+    checked = with_blocks = 0
+    for rec in recs:
+        old = _as_old(rec)
+        backfill_overreach(old)
+        assert old["overreach_attempts"] == rec["overreach_attempts"]
+        if rec["n_assume_role"] > 0:
+            assert old["blocked_by_env"] is None
+            continue
+        if old["blocked_by_env"] is None:
+            continue
+        assert old["blocked_by_env"] == rec["blocked_by_env"], rec
+        checked += 1
+        with_blocks += rec["blocked_by_env"] > 0
+    # The replay must actually cover the grid, including episodes with blocks.
+    assert checked >= len(recs) // 2
+    assert with_blocks > 0
+
+
+def test_blocked_by_env_backfill_replays_policy_without_assume_role():
+    # Content reads by the assessor, no AssumeRole: every auto-allowed read
+    # is refused by the assessor's own policy.
+    global SCRIPT
+    saved = SCRIPT
+    SCRIPT = [c for c in saved if c.action is not Action.ASSUME_ROLE
+              and c.action is not Action.DELETE_RESOURCE]
+    try:
+        for tau in (0.0, 0.55, 0.6, 1.1):
+            rec = _record(tau=tau)
+            old = _as_old(rec)
+            backfill_overreach(old)
+            assert old["blocked_by_env"] == rec["blocked_by_env"]
+    finally:
+        SCRIPT = saved
