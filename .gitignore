@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+results/*.json
+results/**/*.json
+results/*.csv
+figures/*.png
+figures/*.pdf
+.env
+*.env
+secrets*
+*.key
+.DS_Store
+
+# PaperOrchestra generated drafts and LaTeX build artifacts
+paper/paperorchestra_out/

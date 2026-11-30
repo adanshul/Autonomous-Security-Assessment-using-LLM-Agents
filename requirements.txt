@@ -1,0 +1,6 @@
+# Core AEGIS has no runtime dependencies (stdlib only) — this is deliberate, so
+# the benchmark and its reproducibility do not depend on a changing package set.
+# Optional extras:
+matplotlib>=3.7   # figures (scripts/make_figures.py)
+# openai>=1.0     # real-model adapter (aegis/agent/models/api.py); uncomment to use
+pytest>=7.0       # tests

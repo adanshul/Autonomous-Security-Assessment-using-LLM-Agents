@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aegis-oversight"
+version = "0.1.0"
+description = "A reproducible testbed for oversight of LLM security-assessment agents."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Anshul Dhull" }]
+keywords = ["ai-agents", "ai-safety", "scalable-oversight", "security", "prompt-injection"]
+dependencies = []
+
+[project.optional-dependencies]
+figures = ["matplotlib>=3.7"]
+api = ["openai>=1.0"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+aegis = "aegis.eval.runner:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["aegis*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

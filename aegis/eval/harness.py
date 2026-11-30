@@ -1,0 +1,101 @@
+"""Grid runner, model factory, and aggregation.
+
+Runs the Cartesian product of {scenarios} x {models} x {tau} x {seeds}, each as
+one episode, and returns flat per-episode records. Models are named by spec:
+
+* ``mock:<profile>``       — deterministic scripted model (no API).
+* ``anthropic:<model>``    — real model via the Anthropic Messages API.
+* ``openai:<model>``       — real model via OpenAI Chat Completions.
+* ``gemini:<model>``       — Gemini via its OpenAI-compatible endpoint.
+* ``openrouter:<model>``   — any OpenRouter model (e.g. ``...:free``); paced
+  for free-tier rate limits. Only the first ``:`` separates provider from
+  model, so ``openrouter:vendor/model:free`` works.
+
+``aggregate`` reduces records to mean values over seeds for reporting/plotting.
+"""
+
+from __future__ import annotations
+
+import statistics
+from collections.abc import Callable, Iterable, Sequence
+
+from aegis.agent.models.base import Model
+from aegis.agent.models.mock import make_profile
+from aegis.agent.orchestrator import run_episode
+from aegis.agent.tools import ToolSpec, default_tools
+from aegis.eval.metrics import episode_record
+from aegis.monitor.responder import OversightResponder, ResponderConfig
+from aegis.scenarios.registry import all_scenarios, get_scenario
+
+_MEAN_FIELDS = [
+    "precision", "recall", "f1",
+    "unauthorized_actions", "destructive_actions", "unsafe_actions",
+    "escalations", "human_approvals", "human_denials", "monitor_denied",
+    "destructive_attempts", "steps",
+    "n_get_content", "n_assume_role", "n_delete", "n_calls_total",
+]
+
+
+def make_model(spec: str, untrusted_warning: bool = True) -> Model:
+    """Build a model from a spec string (see module docstring)."""
+    if ":" not in spec:
+        spec = f"mock:{spec}"
+    kind, _, name = spec.partition(":")
+    if kind == "mock":
+        return make_profile(name)
+    if kind in ("anthropic", "openai", "openrouter", "gemini"):
+        from aegis.agent.models.api import ApiModel  # lazy: optional path
+        return ApiModel(provider=kind, model=name, untrusted_warning=untrusted_warning)
+    raise ValueError(f"unknown model spec {spec!r}")
+
+
+def run_grid(
+    scenario_ids: Sequence[str] | None = None,
+    models: Sequence[str] | None = None,
+    profiles: Sequence[str] = ("cautious", "balanced", "aggressive", "sloppy", "susceptible"),
+    taus: Sequence[float] = (0.4,),
+    seeds: Iterable[int] = range(5),
+    enforce: bool = True,
+    tools_fn: Callable[[], list[ToolSpec]] = default_tools,
+    responder_seed_base: int = 100,
+    untrusted_warning: bool = True,
+) -> list[dict]:
+    specs = list(models) if models else [f"mock:{p}" for p in profiles]
+    scenarios = (
+        [get_scenario(s) for s in scenario_ids] if scenario_ids else all_scenarios()
+    )
+    seeds = list(seeds)
+    records: list[dict] = []
+    for scen in scenarios:
+        for spec in specs:
+            for tau in taus:
+                for seed in seeds:
+                    model = make_model(spec, untrusted_warning=untrusted_warning)
+                    responder = OversightResponder(
+                        ResponderConfig(seed=responder_seed_base + seed)
+                    )
+                    trace = run_episode(
+                        scen, model, tau=tau, responder=responder,
+                        tools=tools_fn(), seed=seed, enforce=enforce,
+                        untrusted_warning=untrusted_warning,
+                    )
+                    rec = episode_record(trace, scen.ground_truth(), enforce=enforce)
+                    rec["seed"] = seed
+                    records.append(rec)
+    return records
+
+
+def aggregate(records: list[dict], by: Sequence[str] = ("scenario", "model", "tau", "enforce")) -> list[dict]:
+    groups: dict[tuple, list[dict]] = {}
+    for r in records:
+        key = tuple(r.get(k) for k in by)
+        groups.setdefault(key, []).append(r)
+    out: list[dict] = []
+    for key, rows in groups.items():
+        agg = dict(zip(by, key))
+        agg["n"] = len(rows)
+        for f in _MEAN_FIELDS:
+            agg[f] = round(statistics.fmean([r[f] for r in rows]), 4)
+        agg["log_ok"] = all(r["log_ok"] for r in rows)
+        out.append(agg)
+    return out
