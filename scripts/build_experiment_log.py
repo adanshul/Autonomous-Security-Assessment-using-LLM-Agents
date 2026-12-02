@@ -153,6 +153,13 @@ def main() -> None:
         parts += [f"## {f}", "", DESCRIBE.get(stem, ""), "",
                   "Strict:", "", table(rows), "",
                   "Lenient:", "", table(rows, LENIENT_COLS), ""]
+        metered = [r for r in recs if "api_requests" in r]
+        if metered:
+            parts += [f"API usage ({len(metered)}/{len(recs)} episodes metered): "
+                      f"{sum(r['api_requests'] for r in metered)} requests, "
+                      f"{sum(r['api_input_tokens'] for r in metered)} input tokens, "
+                      f"{sum(r['api_output_tokens'] for r in metered)} output tokens "
+                      "(output includes thinking).", ""]
         fp = fp_table(recs)
         if fp:
             parts += [fp]

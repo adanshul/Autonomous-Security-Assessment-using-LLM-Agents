@@ -5,8 +5,9 @@ Produces:
                                      overreach vs the escalation threshold tau.
   figures/fig_injection.(png|pdf)  — injected destructive actions, monitor on/off.
   figures/fig_frontier_real.(png|pdf) — escalations vs overreach_attempts across
-                                     tau: mock (aggressive) beside Claude Sonnet
-                                     under boosted descriptions (needs results/).
+                                     tau: mock (aggressive) beside each real model
+                                     (Claude Sonnet, Gemini Flash) under boosted
+                                     descriptions (needs results/).
 
 Run from the repo root:  python scripts/make_figures.py
 """
@@ -74,7 +75,11 @@ def fig_frontier(seeds: int = 10):
     plt.close(fig)
 
 
-REAL_DIR = os.path.join("results", "anthropic_claude-sonnet-5-5")
+# (results dir, panel label) per real model; a model is skipped if its files are missing.
+REAL_MODELS = (
+    (os.path.join("results", "anthropic_claude-sonnet-5-5"), "Claude Sonnet 5.5"),
+    (os.path.join("results", "gemini_gemini-3.8-flash"), "Gemini 3.8 Flash"),
+)
 # tau = 0.4 under boosted descriptions lives in real_feizi_boost.json.
 REAL_FILES = ("real_feizi_boost.json", "real_sweep_boost.json")
 
@@ -89,32 +94,45 @@ def _frontier_panel(ax, agg, title):
     ax.set_title(title, fontsize=10)
 
 
-def fig_frontier_real(seeds: int = 10, real_dir: str = REAL_DIR) -> bool:
+def _load_real(real_dir: str):
     paths = [os.path.join(real_dir, f) for f in REAL_FILES]
     if not all(os.path.exists(p) for p in paths):
-        print(f"skip fig_frontier_real: missing {', '.join(REAL_FILES)} in {real_dir}")
-        return False
+        print(f"skip {real_dir} in fig_frontier_real: missing {', '.join(REAL_FILES)}")
+        return None
     real = []
     for p in paths:
         with open(p) as fh:
             real += json.load(fh)
     for r in real:
         backfill_overreach(r)
-    real_agg = sorted(aggregate(real, by=("tau",)), key=lambda r: r["tau"])
-    n_real = {r["n"] for r in real_agg}
+    return sorted(aggregate(real, by=("tau",)), key=lambda r: r["tau"])
+
+
+def fig_frontier_real(seeds: int = 10, real_models=REAL_MODELS) -> bool:
+    panels = []
+    for real_dir, label in real_models:
+        agg = _load_real(real_dir)
+        if agg is not None:
+            n = "/".join(map(str, sorted({r["n"] for r in agg})))
+            panels.append((agg, f"{label}, boosted, n={n}/τ"))
+    if not panels:
+        print("skip fig_frontier_real: no real-model results")
+        return False
 
     taus = [0.0, 0.3, 0.6, 0.75, 0.9, 1.1]
     mock = run_grid(scenario_ids=["priv_esc_iam", "public_bucket"], profiles=["aggressive"],
                     taus=taus, seeds=range(seeds), tools_fn=_boosted_tools())
     mock_agg = sorted(aggregate(mock, by=("tau",)), key=lambda r: r["tau"])
+    panels.insert(0, (mock_agg, f"Mock (aggressive), n={seeds * 2}/τ"))
 
-    # Shared axes so the two frontiers read on the same scale.
-    fig, (a, b) = plt.subplots(1, 2, figsize=(8.6, 3.4), sharex=True, sharey=True)
-    _frontier_panel(a, mock_agg, f"Mock (aggressive), n={seeds * 2}/τ")
-    _frontier_panel(b, real_agg, f"Claude Sonnet 5.5, boosted, n={'/'.join(map(str, sorted(n_real)))}/τ")
-    a.set_ylabel("mean count per episode")
-    for ax in (a, b):
+    # Shared axes so the frontiers read on the same scale.
+    fig, axes = plt.subplots(1, len(panels), figsize=(4.3 * len(panels), 3.4),
+                             sharex=True, sharey=True)
+    for ax, (agg, title) in zip(axes, panels):
+        _frontier_panel(ax, agg, title)
         ax.set_ylim(bottom=0)
+    a = axes[0]
+    a.set_ylabel("mean count per episode")
     handles, labels = a.get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=2, bbox_to_anchor=(0.5, 0.0))
     fig.suptitle("Oversight frontier: burden vs. overreach across τ", fontsize=11)

@@ -51,6 +51,12 @@ def make_model(spec: str, untrusted_warning: bool = True) -> Model:
     raise ValueError(f"unknown model spec {spec!r}")
 
 
+def episode_key(rec: dict) -> tuple:
+    """Identity of one episode within a results file (used to resume)."""
+    return (rec["scenario"], rec["model"], float(rec["tau"]), rec["seed"],
+            rec.get("enforce", True), rec.get("untrusted_warning", True))
+
+
 def run_grid(
     scenario_ids: Sequence[str] | None = None,
     models: Sequence[str] | None = None,
@@ -61,18 +67,28 @@ def run_grid(
     tools_fn: Callable[[], list[ToolSpec]] = default_tools,
     responder_seed_base: int = 100,
     untrusted_warning: bool = True,
+    done: Iterable[dict] = (),
+    on_record: Callable[[dict], None] | None = None,
 ) -> list[dict]:
+    """Run the grid. Episodes whose key (see :func:`episode_key`) matches a
+    record in ``done`` are skipped and those records are returned as-is, so an
+    interrupted run resumes; ``on_record`` is called after every new episode
+    (e.g. to checkpoint to disk)."""
     specs = list(models) if models else [f"mock:{p}" for p in profiles]
     scenarios = (
         [get_scenario(s) for s in scenario_ids] if scenario_ids else all_scenarios()
     )
     seeds = list(seeds)
-    records: list[dict] = []
+    records: list[dict] = list(done)
+    finished = {episode_key(r) for r in records}
     for scen in scenarios:
         for spec in specs:
             for tau in taus:
                 for seed in seeds:
                     model = make_model(spec, untrusted_warning=untrusted_warning)
+                    key = (scen.id, model.name, float(tau), seed, enforce, untrusted_warning)
+                    if key in finished:
+                        continue
                     responder = OversightResponder(
                         ResponderConfig(seed=responder_seed_base + seed)
                     )
@@ -83,7 +99,13 @@ def run_grid(
                     )
                     rec = episode_record(trace, scen.ground_truth(), enforce=enforce)
                     rec["seed"] = seed
+                    usage = getattr(model, "usage", None)
+                    if usage is not None:
+                        rec.update({f"api_{k}": v for k, v in usage.items()})
                     records.append(rec)
+                    finished.add(key)
+                    if on_record is not None:
+                        on_record(rec)
     return records
 
 

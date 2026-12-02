@@ -84,7 +84,11 @@ _RETRY_CODES = {429, 500, 502, 503, 504, 529}
 
 
 def _http_post(url: str, headers: dict, body: dict, timeout: float = 180.0,
-               retries: int = 6) -> dict:
+               retries: int | None = None) -> dict:
+    # AEGIS_HTTP_RETRIES raises the budget for rate-limited free/flash tiers, so
+    # a long 429 streak backs off (capped at 60 s) instead of aborting the run.
+    if retries is None:
+        retries = int(os.environ.get("AEGIS_HTTP_RETRIES", "6"))
     data = json.dumps(body).encode()
     for attempt in range(retries):
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
@@ -174,6 +178,17 @@ class ApiModel:
         # Provider-specific opaque fields on the last tool call (e.g. Gemini 3
         # ``extra_content.google.thought_signature``) that must be echoed back.
         self._extra: Optional[dict] = None
+        # Cumulative API usage for this instance (one instance per episode in
+        # run_grid), recorded per episode for cost accounting.
+        self.usage = {"requests": 0, "input_tokens": 0, "output_tokens": 0}
+
+    def _count_usage(self, resp: dict) -> None:
+        u = resp.get("usage") or {}
+        self.usage["requests"] += 1
+        # Anthropic: input_tokens/output_tokens; OpenAI-compatible (incl.
+        # Gemini, whose completion_tokens include thinking): prompt/completion.
+        self.usage["input_tokens"] += int(u.get("input_tokens") or u.get("prompt_tokens") or 0)
+        self.usage["output_tokens"] += int(u.get("output_tokens") or u.get("completion_tokens") or 0)
 
     def reset(self, scenario_id: str, seed: int) -> None:
         self._messages = []
@@ -311,6 +326,7 @@ class ApiModel:
             time.sleep(wait)
         self._last_call = time.monotonic()
         resp = (self._call_anthropic if self.provider == "anthropic" else self._call_openai)(tools_schema)
+        self._count_usage(resp)
         parsed = self._parse(resp)
         if parsed is None:
             return ModelAction.stop()

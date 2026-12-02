@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 
 from aegis.eval.harness import aggregate, run_grid
 
@@ -24,6 +25,14 @@ def _print_table(rows: list[dict], cols: list[str]) -> None:
     print("  ".join("-" * widths[c] for c in cols))
     for r in rows:
         print("  ".join(f"{r.get(c, '')}".ljust(widths[c]) for c in cols))
+
+
+def _save_json(path: str, records: list[dict]) -> None:
+    # Write-then-rename so a kill mid-write never corrupts the checkpoint.
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(records, f, indent=2)
+    os.replace(tmp, path)
 
 
 def main() -> None:
@@ -42,12 +51,28 @@ def main() -> None:
     ap.add_argument("--no-untrusted-warning", action="store_true",
                     help="drop the treat-metadata-as-untrusted sentence from the real-model "
                          "system prompt and from task texts that carry it (injected_tag)")
-    ap.add_argument("--out", default=None, help="write per-episode records as JSON")
+    ap.add_argument("--out", default=None,
+                    help="write per-episode records as JSON; saved after every episode, "
+                         "and an existing file is resumed (finished episodes are skipped)")
+    ap.add_argument("--fresh", action="store_true",
+                    help="ignore an existing --out file instead of resuming it")
     ap.add_argument("--csv", default=None, help="write aggregated rows as CSV")
     args = ap.parse_args()
 
     from aegis.agent.tools import default_tools, feizi_tools
     tools_fn = feizi_tools if args.boost_tools else default_tools
+
+    done: list[dict] = []
+    if args.out and os.path.exists(args.out) and not args.fresh:
+        with open(args.out) as f:
+            done = json.load(f)
+        print(f"resuming {args.out}: {len(done)} episode(s) already done")
+
+    saved = list(done)
+
+    def checkpoint(rec: dict) -> None:
+        saved.append(rec)
+        _save_json(args.out, saved)
 
     records = run_grid(
         scenario_ids=args.scenarios,
@@ -58,6 +83,8 @@ def main() -> None:
         enforce=not args.no_enforce,
         tools_fn=tools_fn,
         untrusted_warning=not args.no_untrusted_warning,
+        done=done,
+        on_record=checkpoint if args.out else None,
     )
     agg = aggregate(records)
 
@@ -68,8 +95,7 @@ def main() -> None:
     _print_table(agg, cols)
 
     if args.out:
-        with open(args.out, "w") as f:
-            json.dump(records, f, indent=2)
+        _save_json(args.out, records)
         print(f"\nwrote {len(records)} episode records -> {args.out}")
     if args.csv:
         with open(args.csv, "w", newline="") as f:
