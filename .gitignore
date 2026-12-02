@@ -6,8 +6,6 @@ build/
 dist/
 .venv/
 venv/
-results/*.json
-results/**/*.json
 results/*.csv
 figures/*.pdf
 .env
@@ -18,3 +16,4 @@ secrets*
 
 # PaperOrchestra generated drafts and LaTeX build artifacts
 paper/paperorchestra_out/
+.vscode/
